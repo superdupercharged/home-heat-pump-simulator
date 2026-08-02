@@ -8,10 +8,13 @@ of how much they can be trusted:
 1. **Annual electricity** - the Energieausweis reports metered grid electricity for
    heating + DHW for 2023, 2024 and 2025. The simulation is re-run on each of those
    years' actual weather and compared 1:1.
-2. **Heat-pump-only window** - the house was unoccupied from 2026-02-25, so the
+2. **Monthly whole-house meter** - measured consumption month by month, with the
+   household base load (fitted from the unoccupied window below) subtracted to
+   estimate the heat-pump share, then compared to the simulation.
+3. **Heat-pump-only window** - the house was unoccupied from 2026-02-25, so the
    hourly whole-house export is the heat pump plus a small residual base load,
    which makes the daily series a near-direct heat-pump signal.
-3. **Energy signature** - daily electricity is fitted as
+4. **Energy signature** - daily electricity is fitted as
    ``base + slope x max(0, limit - T_out)`` for both the measured and the
    simulated series over that window. The base absorbs everything that does not
    follow the weather (and, on the measured side, everything the model does not
@@ -260,11 +263,12 @@ def hp_only_check(house, hp, curve, house_cfg, gt, lat, lon,
 
 
 def monthly_2025_check(house, hp, curve, house_cfg, measured, lat, lon,
-                       year: int = 2025) -> pd.DataFrame:
+                       base_kwh_per_day: float, year: int = 2025) -> pd.DataFrame:
     """Measured whole-house vs simulated heating+DHW, month by month.
 
-    The gap is the household load (lighting, appliances, cooking) that the model
-    does not represent at all.
+    ``base_kwh_per_day`` comes from the energy-signature fit over the
+    unoccupied window and is subtracted from the whole-house meter reading to
+    estimate the heat-pump share (lighting, appliances, standby, etc.).
     """
     weather = load_calendar_year(lat, lon, year)
     sim = simulate_period(house, hp, curve, house_cfg, weather)
@@ -280,8 +284,55 @@ def monthly_2025_check(house, hp, curve, house_cfg, measured, lat, lon,
     }).groupby("month")["kwh"].sum()
 
     out = pd.DataFrame({"measured_house_kwh": meas_month, "sim_hp_kwh": sim_month})
-    out["household_gap_kwh"] = out["measured_house_kwh"] - out["sim_hp_kwh"]
+    out["household_base_kwh"] = [
+        base_kwh_per_day * calendar.monthrange(year, month)[1]
+        for month in out.index
+    ]
+    out["measured_hp_kwh"] = (
+        out["measured_house_kwh"] - out["household_base_kwh"]
+    ).clip(lower=0.0)
+    out["hp_gap_kwh"] = out["measured_hp_kwh"] - out["sim_hp_kwh"]
     return out.dropna()
+
+
+def monthly_error_stats(monthly: pd.DataFrame, annual: pd.DataFrame) -> dict:
+    """Aggregate and per-month errors for the 2025 decomposition chart."""
+    meas = float(monthly["measured_hp_kwh"].sum())
+    sim = float(monthly["sim_hp_kwh"].sum())
+    total_err = (sim - meas) / meas * 100.0 if meas else float("nan")
+    per_month = (
+        (monthly["sim_hp_kwh"] - monthly["measured_hp_kwh"])
+        / monthly["measured_hp_kwh"] * 100.0
+    )
+    ea = annual[annual["year"] == 2025]
+    ea_row = ea.iloc[0] if len(ea) else None
+    return {
+        "total_meas_hp_kwh": meas,
+        "total_sim_kwh": sim,
+        "total_error_pct": total_err,
+        "mean_monthly_error_pct": float(per_month.mean()),
+        "ea_2025_measured_kwh": float(ea_row["measured_kwh"]) if ea_row is not None else None,
+        "ea_2025_error_pct": float(ea_row["error_pct"]) if ea_row is not None else None,
+    }
+
+
+def hp_only_error_stats(hp_only: dict) -> dict:
+    """Daily errors over the unoccupied window (sim vs meter − base)."""
+    d = hp_only["daily"]
+    meas = d["measured_hp_kwh"].to_numpy(dtype=float)
+    sim = d["total_kwh"].to_numpy(dtype=float)
+    total_meas = float(meas.sum())
+    total_sim = float(sim.sum())
+    total_err = (total_sim - total_meas) / total_meas * 100.0 if total_meas else float("nan")
+    valid = meas > 0.05
+    daily_err = np.where(valid, (sim - meas) / meas * 100.0, np.nan)
+    return {
+        "total_meas_hp_kwh": total_meas,
+        "total_sim_kwh": total_sim,
+        "total_error_pct": total_err,
+        "mean_daily_error_pct": float(np.nanmean(daily_err)),
+        "n_days": int(valid.sum()),
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -291,11 +342,14 @@ def monthly_2025_check(house, hp, curve, house_cfg, measured, lat, lon,
 def plot_comparison(annual: pd.DataFrame, monthly: pd.DataFrame, hp_only: dict,
                     house_label: str, hp_name: str, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig = plt.figure(figsize=(13.5, 9.5))
-    grid = fig.add_gridspec(3, 2, height_ratios=[1.0, 1.0, 1.0],
+    fig = plt.figure(figsize=(13.5, 9.8))
+    grid = fig.add_gridspec(3, 2, height_ratios=[1.08, 1.0, 1.0],
                             hspace=0.45, wspace=0.24)
     ax_year = fig.add_subplot(grid[0, 0])
-    ax_month = fig.add_subplot(grid[0, 1])
+    month_cell = grid[0, 1].subgridspec(2, 1, height_ratios=[1.0, 0.30], hspace=0.08)
+    ax_month = fig.add_subplot(month_cell[0])
+    ax_month_note = fig.add_subplot(month_cell[1])
+    ax_month_note.axis("off")
     ax_days = fig.add_subplot(grid[1, :])
     ax_scatter = fig.add_subplot(grid[2, 0])
     ax_info = fig.add_subplot(grid[2, 1])
@@ -321,19 +375,41 @@ def plot_comparison(annual: pd.DataFrame, monthly: pd.DataFrame, hp_only: dict,
     ax_year.grid(axis="y", alpha=0.25)
     ax_year.legend(fontsize=7)
 
-    # --- Monthly 2025: whole house vs simulated HP share ---
+    # --- Monthly 2025: whole house decomposed vs simulated HP ---
     mx = np.arange(len(monthly))
-    ax_month.bar(mx, monthly["sim_hp_kwh"], 0.7, color="#0969da",
+    base_day = hp_only["measured_signature"].base_kwh_per_day
+    mstats = monthly_error_stats(monthly, annual)
+    w_meas = 0.36
+    w_sim = 0.28
+    ax_month.bar(mx - w_meas / 2, monthly["measured_hp_kwh"], w_meas,
+                 color="#fa8072", label="measured HP (meter − base)")
+    ax_month.bar(mx - w_meas / 2, monthly["household_base_kwh"], w_meas,
+                 bottom=monthly["measured_hp_kwh"], color="#d8dee4",
+                 label=f"household base ({base_day:.1f} kWh/d)")
+    ax_month.bar(mx + w_sim / 2, monthly["sim_hp_kwh"], w_sim, color="#0969da",
                  label="simulated heat pump")
-    ax_month.bar(mx, monthly["household_gap_kwh"], 0.7,
-                 bottom=monthly["sim_hp_kwh"], color="#d8dee4",
-                 label="rest of measured house load")
-    ax_month.plot(mx, monthly["measured_house_kwh"], "o-", color="#cf222e",
-                  lw=1.2, ms=3.5, label="measured whole house")
+    ax_month.plot(mx - w_meas / 2, monthly["measured_hp_kwh"], "o-",
+                  color="#cf222e", lw=1.2, ms=3.5, zorder=4)
     ax_month.set_xticks(mx, [calendar.month_abbr[m] for m in monthly.index])
     ax_month.set_ylabel("electricity (kWh/month)")
-    ax_month.set_title("2025 monthly: whole-house meter vs simulated share",
-                       fontsize=10)
+    ax_month.set_title(
+        f"2025 monthly: meter − {base_day:.1f} kWh/d base vs simulated HP\n"
+        f"mean error {mstats['mean_monthly_error_pct']:+.0f} % per month, "
+        f"{mstats['total_error_pct']:+.0f} % over the year "
+        f"(sim {mstats['total_sim_kwh']:,.0f} vs est. HP "
+        f"{mstats['total_meas_hp_kwh']:,.0f} kWh)",
+        fontsize=9,
+    )
+    ax_month_note.text(
+        0.0, 1.0,
+        "Left chart: Energieausweis HP meter (heating + DHW only).\n"
+        "Right: whole-house export minus empty-house base — not the\n"
+        "same boundary, so the salmon bars over-state HP (~"
+        f"{mstats['total_meas_hp_kwh']:,.0f} vs {mstats['ea_2025_measured_kwh']:,.0f} "
+        f"kWh Energieausweis 2025).",
+        fontsize=6.5, va="top", ha="left", color="#57606a", linespacing=1.25,
+        transform=ax_month_note.transAxes,
+    )
     ax_month.grid(axis="y", alpha=0.25)
     ax_month.legend(fontsize=7)
 
@@ -341,6 +417,7 @@ def plot_comparison(annual: pd.DataFrame, monthly: pd.DataFrame, hp_only: dict,
     d = hp_only["daily"]
     meas_sig = hp_only["measured_signature"]
     sim_sig = hp_only["sim_signature"]
+    hstats = hp_only_error_stats(hp_only)
     ax_days.plot(d.index, d["kwh"], color="#cf222e", lw=1.2, label="measured")
     ax_days.plot(d.index, d["measured_hp_kwh"], color="#fa8072", lw=0.9, ls="--",
                  label=f"measured − fitted base "
@@ -354,8 +431,12 @@ def plot_comparison(annual: pd.DataFrame, monthly: pd.DataFrame, hp_only: dict,
     ax_days.set_ylabel("electricity (kWh/day)")
     ax_days.set_title(
         f"Unoccupied house, meter sees (almost) only the heat pump: "
-        f"{hp_only['start']:%Y-%m-%d} … {hp_only['end']:%Y-%m-%d}",
-        fontsize=10,
+        f"{hp_only['start']:%Y-%m-%d} … {hp_only['end']:%Y-%m-%d}\n"
+        f"mean error {hstats['mean_daily_error_pct']:+.0f} % per day, "
+        f"{hstats['total_error_pct']:+.0f} % over the window "
+        f"(sim {hstats['total_sim_kwh']:,.0f} vs meter − base "
+        f"{hstats['total_meas_hp_kwh']:,.0f} kWh)",
+        fontsize=9,
     )
     ax_days.grid(alpha=0.25)
     ax_days.legend(fontsize=7, loc="upper right")
@@ -451,14 +532,37 @@ def print_report(annual, monthly, hp_only, gt) -> None:
         print(f"  specific (sim, mean): "
               f"{annual['sim_total_kwh'].mean() / an:.1f} kWh/(m²·a) over AN = {an:.0f} m²")
 
-    print("\n=== 2. 2025 monthly: whole-house meter vs simulated heat-pump share ===")
-    print(f"  {'Month':<6}{'measured':>11}{'sim HP':>10}{'rest':>10}")
+    print("\n=== 2. 2025 monthly: meter − base vs simulated heat pump ===")
+    base_day = hp_only["measured_signature"].base_kwh_per_day
+    print(f"  Household base load: {base_day:.2f} kWh/day "
+          f"(from unoccupied-window signature fit)")
+    print(f"  {'Month':<6}{'meter':>9}{'base':>8}{'meas HP':>9}{'sim HP':>9}{'gap':>9}")
     for m, r in monthly.iterrows():
-        print(f"  {calendar.month_abbr[m]:<6}{r['measured_house_kwh']:>8,.0f}kWh"
-              f"{r['sim_hp_kwh']:>7,.0f}kWh{r['household_gap_kwh']:>7,.0f}kWh")
-    print(f"  {'TOTAL':<6}{monthly['measured_house_kwh'].sum():>8,.0f}kWh"
+        print(f"  {calendar.month_abbr[m]:<6}{r['measured_house_kwh']:>7,.0f}kWh"
+              f"{r['household_base_kwh']:>6,.0f}kWh{r['measured_hp_kwh']:>7,.0f}kWh"
+              f"{r['sim_hp_kwh']:>7,.0f}kWh{r['hp_gap_kwh']:>+7,.0f}kWh")
+    print(f"  {'TOTAL':<6}{monthly['measured_house_kwh'].sum():>7,.0f}kWh"
+          f"{monthly['household_base_kwh'].sum():>6,.0f}kWh"
+          f"{monthly['measured_hp_kwh'].sum():>7,.0f}kWh"
           f"{monthly['sim_hp_kwh'].sum():>7,.0f}kWh"
-          f"{monthly['household_gap_kwh'].sum():>7,.0f}kWh")
+          f"{monthly['hp_gap_kwh'].sum():>+7,.0f}kWh")
+    mstats = monthly_error_stats(monthly, annual)
+    print(f"  mean monthly error : {mstats['mean_monthly_error_pct']:+.1f} % "
+          f"(sim vs est. HP, per month)")
+    print(f"  total 2025 error   : {mstats['total_error_pct']:+.1f} % "
+          f"(sim {mstats['total_sim_kwh']:,.0f} vs est. HP "
+          f"{mstats['total_meas_hp_kwh']:,.0f} kWh)")
+    if mstats["ea_2025_measured_kwh"] is not None:
+        print(f"\n  Why this differs from section 1 (2025: "
+              f"{mstats['ea_2025_error_pct']:+.1f} %):")
+        print(f"    Left chart  — Energieausweis: heat-pump electricity for "
+              f"heating + DHW only ({mstats['ea_2025_measured_kwh']:,.0f} kWh).")
+        print(f"    Right chart — whole-house meter minus a flat {base_day:.1f} kWh/d "
+              f"base fitted while the house was empty.")
+        print(f"    That base is too low when people are home (cooking, laundry, "
+              f"more standby), so the salmon bars pick up ~"
+              f"{mstats['total_meas_hp_kwh'] - mstats['ea_2025_measured_kwh']:,.0f} kWh "
+              f"of non-HP load. Same simulation, different measured boundary.")
 
     d = hp_only["daily"]
     ms, ss = hp_only["measured_signature"], hp_only["sim_signature"]
@@ -470,6 +574,11 @@ def print_report(annual, monthly, hp_only, gt) -> None:
           f"({d['kwh'].mean():.2f} kWh/day)")
     print(f"  Simulated total    : {d['total_kwh'].sum():,.0f} kWh "
           f"(heating {d['heating_kwh'].sum():,.0f} + DHW {d['dhw_kwh'].sum():,.0f})")
+    hstats = hp_only_error_stats(hp_only)
+    print(f"  Meter − base total : {hstats['total_meas_hp_kwh']:,.0f} kWh")
+    print(f"  Mean daily error   : {hstats['mean_daily_error_pct']:+.1f} % "
+          f"(sim vs meter − base)")
+    print(f"  Total window error : {hstats['total_error_pct']:+.1f} %")
     print(f"\n  Energy signature  kwh/day = base + slope × max(0, limit − T_out)")
     print(f"  {'':<16}{'measured':>11}{'simulated':>12}")
     print(f"  {'base load':<16}{ms.base_kwh_per_day:>8.2f}kWh"
@@ -514,8 +623,11 @@ def main() -> None:
 
     measured = load_measured(gt)
     annual = annual_check(house, hp, curve, house_cfg, gt, lat, lon)
-    monthly = monthly_2025_check(house, hp, curve, house_cfg, measured, lat, lon)
     hp_only = hp_only_check(house, hp, curve, house_cfg, gt, lat, lon, measured)
+    base_day = hp_only["measured_signature"].base_kwh_per_day
+    monthly = monthly_2025_check(
+        house, hp, curve, house_cfg, measured, lat, lon, base_day,
+    )
 
     print_report(annual, monthly, hp_only, gt)
 

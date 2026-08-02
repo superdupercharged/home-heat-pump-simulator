@@ -57,8 +57,9 @@ ceiling_u = 0.16
 design_outdoor_temp_c = -10.0
 
 [operation]
-heating_season_start = "09-15"
-heating_season_end   = "05-31"
+# Whole-year heating: the heat pump runs year-round (DHW + space heat as needed).
+heating_season_start = "01-01"
+heating_season_end   = "12-31"
 
 [ventilation]
 air_changes_per_hour_open = 10.0

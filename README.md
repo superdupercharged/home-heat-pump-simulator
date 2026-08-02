@@ -82,8 +82,8 @@ G-Weg has been running on its heat pump for years, so the model can be checked a
 Any house gets this check as soon as its config has a `[ground_truth]` section pointing at the measured data. Three independent comparisons:
 
 1. **Annual electricity** — the Energieausweis reports metered grid electricity for heating + DHW per calendar year. The simulation is re-run on each of those years' actual weather.
-2. **2025 monthly** — measured *whole-house* consumption vs. the simulated heat-pump share. The gap is the household load (lighting, appliances, cooking) that the model does not represent at all, and it should be roughly flat across the year.
-3. **Energy signature** — the house was unoccupied from 2026-02-25, so from then on the meter is essentially the heat pump alone. Daily electricity is fitted as `base + slope × max(0, limit − T_out)` for both series. The base absorbs everything that does not follow the weather; the slope isolates envelope + COP, which is the part actually under test.
+2. **2025 monthly** — the whole-house meter minus the **base load derived from the unoccupied window** (~5.2 kWh/day) gives an estimated heat-pump share, compared month-by-month to the simulation.
+3. **Energy signature** — the house was unoccupied from 2026-02-25, so from then on the meter is essentially the heat pump plus that base load. Daily electricity is fitted as `base + slope × max(0, limit − T_out)` for both series. The base absorbs everything that does not follow the weather; the slope isolates envelope + COP, which is the part actually under test.
 
 Current result: annual totals land within **−5 % to −16 %** (mean −11 %), but the signature slope is **+53 %** too steep. That combination is informative rather than contradictory — the model has neither solar nor internal gains, so its heat demand rises too steeply as it gets colder, while the datasheet COP is a *full-load* COP and is too optimistic in the other direction. The two errors largely cancel in the annual total. Read the annual figures as "about right for the wrong reasons" and treat the slope as the honest error bar.
 
