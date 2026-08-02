@@ -1,9 +1,164 @@
 {
   "site_title": "Opels houses",
   "default_house": "rehgraeble",
-  "generated_at": "2026-06-20 21:42 UTC",
+  "generated_at": "2026-08-02 22:01 UTC",
   "sizing_comparison": "assets/hp_sizing_comparison.png",
   "houses": {
+    "g_weg": {
+      "label": "G-Weg",
+      "house_config": "house_config_g_weg.toml",
+      "location": "M\u00f6nchengladbach, NRW",
+      "latitude": 51.152,
+      "longitude": 6.443,
+      "weather": "calendar year 2022 (Open-Meteo ERA5, M\u00f6nchengladbach, NRW)",
+      "weather_year": 2022,
+      "heat_pump": "ROTEX HPSU compact 508 H/C + RRLQ008CAV3 (8 kW, R410A, 230 V)",
+      "heating_curve": "Heizkurve: 24\u00b0C@20\u00b0C \u2192 32\u00b0C@-10\u00b0C, Neigung 0.27, ged\u00e4mpft 24h",
+      "heating_curve_params": {
+        "flow_at_design_c": 32.0,
+        "flow_at_foot_c": 24.0,
+        "design_outdoor_temp_c": -10.0,
+        "foot_outdoor_temp_c": 20.0,
+        "level_offset_k": 0.0,
+        "outdoor_inertia_hours": 24.0,
+        "heating_limit_c": 15.0
+      },
+      "electricity_price_eur_per_kwh": 0.25,
+      "heating": {
+        "heat_kwh": 12049,
+        "elec_kwh": 2920,
+        "scop": 4.13,
+        "hp_elec_kwh": 2920,
+        "backup_kwh": 0,
+        "peak_el_kw": 1.45,
+        "backup_hours": 0,
+        "avg_flow_c": 26.4
+      },
+      "dhw": {
+        "heat_kwh": 2472,
+        "solar_kwh": 1165,
+        "elec_kwh": 450,
+        "scop": 2.9
+      },
+      "combined": {
+        "elec_kwh": 3370,
+        "cost_eur_per_year": 843,
+        "cost_eur_per_month": 70
+      },
+      "house_demand": {
+        "heat_kwh": 12049,
+        "peak_kw": 4.02
+      },
+      "monthly": [
+        {
+          "month": "Jan",
+          "heat_kwh": 1815,
+          "elec_kwh": 478,
+          "cop": 3.8
+        },
+        {
+          "month": "Feb",
+          "heat_kwh": 1448,
+          "elec_kwh": 362,
+          "cop": 4.0
+        },
+        {
+          "month": "Mar",
+          "heat_kwh": 1488,
+          "elec_kwh": 370,
+          "cop": 4.02
+        },
+        {
+          "month": "Apr",
+          "heat_kwh": 1204,
+          "elec_kwh": 286,
+          "cop": 4.22
+        },
+        {
+          "month": "May",
+          "heat_kwh": 636,
+          "elec_kwh": 134,
+          "cop": 4.73
+        },
+        {
+          "month": "Jun",
+          "heat_kwh": 419,
+          "elec_kwh": 85,
+          "cop": 4.93
+        },
+        {
+          "month": "Jul",
+          "heat_kwh": 295,
+          "elec_kwh": 58,
+          "cop": 5.08
+        },
+        {
+          "month": "Aug",
+          "heat_kwh": 191,
+          "elec_kwh": 37,
+          "cop": 5.17
+        },
+        {
+          "month": "Sep",
+          "heat_kwh": 684,
+          "elec_kwh": 147,
+          "cop": 4.64
+        },
+        {
+          "month": "Oct",
+          "heat_kwh": 791,
+          "elec_kwh": 169,
+          "cop": 4.69
+        },
+        {
+          "month": "Nov",
+          "heat_kwh": 1244,
+          "elec_kwh": 290,
+          "cop": 4.29
+        },
+        {
+          "month": "Dec",
+          "heat_kwh": 1834,
+          "elec_kwh": 504,
+          "cop": 3.64
+        }
+      ],
+      "plots": [
+        {
+          "file": "ground_truth_check.png",
+          "title": "Ground truth: measured vs simulated"
+        },
+        {
+          "file": "sim_full_year.png",
+          "title": "Full year: heat vs electricity"
+        },
+        {
+          "file": "sim_yearly_temps.png",
+          "title": "Yearly temperatures, demand & COP"
+        },
+        {
+          "file": "house_full_year.png",
+          "title": "House heat demand (no heat pump)"
+        },
+        {
+          "file": "radiator_check.png",
+          "title": "Radiator adequacy at design point"
+        },
+        {
+          "file": "radiator_room_energy.png",
+          "title": "Room energy split at design point"
+        },
+        {
+          "file": "sim_worst_case.png",
+          "title": "Worst-case electrical draw per month"
+        },
+        {
+          "file": "house_worst_case.png",
+          "title": "Worst-case house load per month"
+        }
+      ],
+      "generated_at": "2026-08-02 22:01 UTC"
+    },
     "lukra": {
       "label": "Lukra",
       "house_config": "house_config_lukra.toml",
@@ -25,57 +180,58 @@
       },
       "electricity_price_eur_per_kwh": 0.25,
       "heating": {
-        "heat_kwh": 14705,
-        "elec_kwh": 4018,
+        "heat_kwh": 14687,
+        "elec_kwh": 4013,
         "scop": 3.66,
-        "hp_elec_kwh": 4018,
+        "hp_elec_kwh": 4013,
         "backup_kwh": 0,
-        "peak_el_kw": 3.82,
+        "peak_el_kw": 3.83,
         "backup_hours": 0,
         "avg_flow_c": 37.4
       },
       "dhw": {
         "heat_kwh": 1813,
+        "solar_kwh": 0,
         "elec_kwh": 561,
         "scop": 3.23
       },
       "combined": {
-        "elec_kwh": 4580,
-        "cost_eur_per_year": 1145,
+        "elec_kwh": 4574,
+        "cost_eur_per_year": 1143,
         "cost_eur_per_month": 95
       },
       "house_demand": {
-        "heat_kwh": 14705,
+        "heat_kwh": 14687,
         "peak_kw": 5.27
       },
       "monthly": [
         {
           "month": "Jan",
-          "heat_kwh": 2323,
-          "elec_kwh": 637,
+          "heat_kwh": 2320,
+          "elec_kwh": 636,
           "cop": 3.65
         },
         {
           "month": "Feb",
-          "heat_kwh": 2001,
-          "elec_kwh": 525,
-          "cop": 3.81
+          "heat_kwh": 1999,
+          "elec_kwh": 524,
+          "cop": 3.82
         },
         {
           "month": "Mar",
-          "heat_kwh": 2268,
-          "elec_kwh": 634,
+          "heat_kwh": 2266,
+          "elec_kwh": 633,
           "cop": 3.58
         },
         {
           "month": "Apr",
-          "heat_kwh": 1798,
-          "elec_kwh": 431,
+          "heat_kwh": 1795,
+          "elec_kwh": 430,
           "cop": 4.17
         },
         {
           "month": "May",
-          "heat_kwh": 551,
+          "heat_kwh": 550,
           "elec_kwh": 105,
           "cop": 5.23
         },
@@ -105,20 +261,20 @@
         },
         {
           "month": "Oct",
-          "heat_kwh": 1215,
-          "elec_kwh": 231,
-          "cop": 5.27
+          "heat_kwh": 1212,
+          "elec_kwh": 230,
+          "cop": 5.28
         },
         {
           "month": "Nov",
-          "heat_kwh": 1945,
-          "elec_kwh": 510,
+          "heat_kwh": 1943,
+          "elec_kwh": 509,
           "cop": 3.82
         },
         {
           "month": "Dec",
-          "heat_kwh": 2603,
-          "elec_kwh": 946,
+          "heat_kwh": 2602,
+          "elec_kwh": 947,
           "cop": 2.75
         }
       ],
@@ -152,7 +308,7 @@
           "title": "Worst-case house load per month"
         }
       ],
-      "generated_at": "2026-06-20 21:42 UTC"
+      "generated_at": "2026-08-02 22:01 UTC"
     },
     "rehgraeble": {
       "label": "Rehgr\u00e4ble",
@@ -175,59 +331,60 @@
       },
       "electricity_price_eur_per_kwh": 0.25,
       "heating": {
-        "heat_kwh": 23875,
-        "elec_kwh": 7251,
+        "heat_kwh": 23851,
+        "elec_kwh": 7246,
         "scop": 3.29,
-        "hp_elec_kwh": 7239,
-        "backup_kwh": 12,
+        "hp_elec_kwh": 7234,
+        "backup_kwh": 13,
         "peak_el_kw": 10.15,
-        "backup_hours": 13,
+        "backup_hours": 14,
         "avg_flow_c": 38.7
       },
       "dhw": {
         "heat_kwh": 1813,
+        "solar_kwh": 0,
         "elec_kwh": 595,
         "scop": 3.05
       },
       "combined": {
-        "elec_kwh": 7846,
-        "cost_eur_per_year": 1962,
+        "elec_kwh": 7841,
+        "cost_eur_per_year": 1960,
         "cost_eur_per_month": 163
       },
       "house_demand": {
-        "heat_kwh": 23875,
+        "heat_kwh": 23851,
         "peak_kw": 10.15
       },
       "monthly": [
         {
           "month": "Jan",
           "heat_kwh": 4256,
-          "elec_kwh": 1453,
+          "elec_kwh": 1454,
           "cop": 2.93
         },
         {
           "month": "Feb",
-          "heat_kwh": 3368,
-          "elec_kwh": 988,
+          "heat_kwh": 3365,
+          "elec_kwh": 987,
           "cop": 3.41
         },
         {
           "month": "Mar",
-          "heat_kwh": 3586,
-          "elec_kwh": 1102,
-          "cop": 3.26
+          "heat_kwh": 3583,
+          "elec_kwh": 1101,
+          "cop": 3.25
         },
         {
           "month": "Apr",
-          "heat_kwh": 2779,
-          "elec_kwh": 709,
+          "heat_kwh": 2775,
+          "elec_kwh": 708,
           "cop": 3.92
         },
         {
           "month": "May",
-          "heat_kwh": 729,
-          "elec_kwh": 144,
-          "cop": 5.08
+          "heat_kwh": 727,
+          "elec_kwh": 143,
+          "cop": 5.09
         },
         {
           "month": "Jun",
@@ -255,20 +412,20 @@
         },
         {
           "month": "Oct",
-          "heat_kwh": 1773,
-          "elec_kwh": 348,
+          "heat_kwh": 1768,
+          "elec_kwh": 346,
           "cop": 5.1
         },
         {
           "month": "Nov",
-          "heat_kwh": 3160,
-          "elec_kwh": 827,
+          "heat_kwh": 3155,
+          "elec_kwh": 826,
           "cop": 3.82
         },
         {
           "month": "Dec",
-          "heat_kwh": 4224,
-          "elec_kwh": 1680,
+          "heat_kwh": 4223,
+          "elec_kwh": 1682,
           "cop": 2.51
         }
       ],
@@ -302,7 +459,7 @@
           "title": "Worst-case house load per month"
         }
       ],
-      "generated_at": "2026-06-20 21:42 UTC"
+      "generated_at": "2026-08-02 22:01 UTC"
     }
   }
 }
