@@ -71,20 +71,25 @@ def compute_dhw(house_cfg, hp, df):
     hw = house_cfg.get("hot_water")
     if not hw:
         return None
-    from water import hot_water_energy_kwh, load_monthly_water_m3
+    from water import hot_water_energy_kwh, monthly_water_profile
 
-    monthly = hot_water_energy_kwh(load_monthly_water_m3(), hw)
+    monthly = hot_water_energy_kwh(
+        monthly_water_profile(hw), hw, house_cfg.get("solar_thermal"),
+    )
     flow = float(hw.get("dhw_flow_temp_c", 55.0))
     means = df.groupby("month")["t_out"].mean()
-    rows, tot_heat, tot_el = {}, 0.0, 0.0
+    rows, tot_heat, tot_el, tot_solar = {}, 0.0, 0.0, 0.0
     for m, d in monthly.items():
         t_out = float(means.get(m, df["t_out"].mean()))
         cop = float(hp.simulate_series([t_out], flow)["COP"][0])
-        el = d["heat_kwh"] / cop if cop else d["heat_kwh"]
+        hp_heat = d["hp_heat_kwh"]
+        el = hp_heat / cop if cop else hp_heat
         rows[m] = {**d, "cop": cop, "elec_kwh": el, "t_out": t_out}
         tot_heat += d["heat_kwh"]
+        tot_solar += d["solar_kwh"]
         tot_el += el
-    return {"rows": rows, "heat_kwh": tot_heat, "elec_kwh": tot_el}
+    return {"rows": rows, "heat_kwh": tot_heat, "solar_kwh": tot_solar,
+            "elec_kwh": tot_el}
 
 
 def run_full_year(house, hp, scenario, heating_curve, price, house_label,
@@ -129,11 +134,17 @@ def run_full_year(house, hp, scenario, heating_curve, price, house_label,
 
     dhw_el = dhw["elec_kwh"] if dhw else 0.0
     dhw_heat = dhw["heat_kwh"] if dhw else 0.0
+    dhw_solar = dhw.get("solar_kwh", 0.0) if dhw else 0.0
     if dhw:
-        dhw_scop = dhw_heat / dhw_el if dhw_el else float("nan")
+        dhw_hp_heat = dhw_heat - dhw_solar
+        dhw_cop = dhw_hp_heat / dhw_el if dhw_el else float("nan")
         print(f"\n  --- Hot water (DHW) ---")
         print(f"  DHW heat            : {dhw_heat:,.0f} kWh")
-        print(f"  DHW electricity     : {dhw_el:,.0f} kWh (avg COP {dhw_scop:.2f})")
+        if dhw_solar:
+            print(f"  ... from solar      : {dhw_solar:,.0f} kWh "
+                  f"({dhw_solar / dhw_heat * 100:.0f}%)")
+            print(f"  ... from heat pump  : {dhw_hp_heat:,.0f} kWh")
+        print(f"  DHW electricity     : {dhw_el:,.0f} kWh (avg COP {dhw_cop:.2f})")
 
     total_el = el_kwh + dhw_el
     total_cost = total_el * price
@@ -233,6 +244,8 @@ def run_full_year(house, hp, scenario, heating_curve, price, house_label,
     total_heat = th_kwh + dhw_heat
     total_scop = total_heat / total_el if total_el else float("nan")
     dhw_heat_line = f"DHW heat:      {dhw_heat:>7,.0f} kWh\n" if dhw else ""
+    if dhw_solar:
+        dhw_heat_line += f"  solar share: {dhw_solar:>7,.0f} kWh\n"
     dhw_el_line = f"DHW elec.:     {dhw_el:>7,.0f} kWh\n" if dhw else ""
     avg_flow_line = (
         f"Avg Vorlauf:   {avg_flow:>7.1f} °C\n" if heating.any() else ""
@@ -380,15 +393,17 @@ def main() -> None:
     house_output_dir().mkdir(parents=True, exist_ok=True)
 
     cfg = load_config()
+    house_cfg = load_house_config()
     delta_t = float(cfg["operation"]["delta_t_k"])
     price = float(cfg.get("cost", {}).get("electricity_price_eur_per_kwh", 0.25))
-    hp = FittedHeatPump(HeatPumpSpec.from_config(cfg), delta_t_k=delta_t)
-    house_cfg = load_house_config()
+    spec = HeatPumpSpec.from_config(cfg, house_cfg)
+    hp = FittedHeatPump(spec, delta_t_k=delta_t)
     house = House.from_config(house_cfg)
     heating_curve = HeatingCurve.from_config(cfg, house_cfg)
     house_label = Path(os.environ.get("HOUSE_CONFIG", "house_config.toml")).name
     drv = WeatherDriver.from_config(cfg, house_cfg)
     print(f"Weather              : {drv.source_label}")
+    print(f"Heat pump            : {spec.name}")
 
     if scenario_name == "worst_case":
         print(f"Weather (worst case) : {drv.worst_case_source_label}")

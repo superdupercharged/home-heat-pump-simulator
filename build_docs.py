@@ -39,6 +39,9 @@ PLOTS = [
     ("house_worst_case.png", "Worst-case house load per month"),
 ]
 
+# Only produced for houses that carry a [ground_truth] section.
+GROUND_TRUTH_PLOT = ("ground_truth_check.png", "Ground truth: measured vs simulated")
+
 SCRIPTS = [
     ("run_simulation.py", ["full_year"]),
     ("run_simulation.py", ["worst_case"]),
@@ -46,6 +49,17 @@ SCRIPTS = [
     ("run_house.py", ["worst_case"]),
     ("room_check.py", []),
 ]
+
+
+def house_plots(slug: str, house_cfg: dict) -> list[tuple[str, str]]:
+    """Plot list for a house, ground-truth chart first if it was produced."""
+    from house_model import OUTPUTS_ROOT
+
+    if house_cfg.get("ground_truth") and (
+        OUTPUTS_ROOT / slug / GROUND_TRUTH_PLOT[0]
+    ).exists():
+        return [GROUND_TRUTH_PLOT, *PLOTS]
+    return list(PLOTS)
 
 
 def discover_house_configs() -> list[tuple[str, str]]:
@@ -64,6 +78,7 @@ def run_simulations(env: dict) -> None:
 DISPLAY_NAMES = {
     "rehgraeble": "Rehgräble",
     "lukra": "Lukra",
+    "g_weg": "G-Weg",
 }
 
 
@@ -82,7 +97,8 @@ def collect_stats(house_cfg: dict, slug: str) -> dict:
     house = House.from_config(house_cfg)
     delta_t = float(cfg["operation"]["delta_t_k"])
     price = float(cfg.get("cost", {}).get("electricity_price_eur_per_kwh", 0.25))
-    hp = FittedHeatPump(HeatPumpSpec.from_config(cfg), delta_t_k=delta_t)
+    spec = HeatPumpSpec.from_config(cfg, house_cfg)
+    hp = FittedHeatPump(spec, delta_t_k=delta_t)
     heating_curve = HeatingCurve.from_config(cfg, house_cfg)
     house_file = f"house_config_{slug}.toml"
     drv = WeatherDriver.from_config(cfg, house_cfg)
@@ -105,7 +121,8 @@ def collect_stats(house_cfg: dict, slug: str) -> dict:
 
     dhw_heat = dhw["heat_kwh"] if dhw else 0.0
     dhw_el = dhw["elec_kwh"] if dhw else 0.0
-    dhw_scop = dhw_heat / dhw_el if dhw_el else None
+    dhw_solar = dhw.get("solar_kwh", 0.0) if dhw else 0.0
+    dhw_scop = (dhw_heat - dhw_solar) / dhw_el if dhw_el else None
     total_el = el_kwh + dhw_el
 
     heating = r["demand_w"] > 1
@@ -126,7 +143,7 @@ def collect_stats(house_cfg: dict, slug: str) -> dict:
             "cop": round(th / el, 2) if el else 0,
         })
 
-    hc = cfg["heating_curve"]
+    hc = {**cfg["heating_curve"], **house_cfg.get("heating_curve", {})}
     return {
         "label": _house_label(house_cfg, slug),
         "house_config": house_file,
@@ -136,7 +153,7 @@ def collect_stats(house_cfg: dict, slug: str) -> dict:
         "longitude": drv.settings["longitude"],
         "weather": drv.source_label,
         "weather_year": drv.weather_year,
-        "heat_pump": cfg["heat_pump"]["name"],
+        "heat_pump": spec.name,
         "heating_curve": heating_curve.label(),
         "heating_curve_params": {
             "flow_at_design_c": float(hc["flow_at_design_c"]),
@@ -160,6 +177,7 @@ def collect_stats(house_cfg: dict, slug: str) -> dict:
         },
         "dhw": {
             "heat_kwh": round(dhw_heat),
+            "solar_kwh": round(dhw_solar),
             "elec_kwh": round(dhw_el),
             "scop": round(dhw_scop, 2) if dhw_scop else None,
         } if dhw else None,
@@ -173,17 +191,36 @@ def collect_stats(house_cfg: dict, slug: str) -> dict:
             "peak_kw": round(house_peak_kw, 2),
         },
         "monthly": monthly,
-        "plots": [{"file": f, "title": t} for f, t in PLOTS],
+        "plots": [{"file": f, "title": t} for f, t in house_plots(slug, house_cfg)],
     }
 
 
-def copy_house_assets(slug: str) -> None:
+def run_ground_truth(slug: str, env: dict) -> None:
+    """Ground-truth check; a failure only drops the chart, it does not fail the build.
+
+    It re-fetches weather for the metered years, so it is the one step that can
+    break on a bad day at the weather API.
+    """
+    from house_model import OUTPUTS_ROOT
+
+    py = sys.executable
+    cmd = [py, str(ROOT / "compare_ground_truth.py"), "--house", slug]
+    print(f"  {' '.join(cmd)}")
+    try:
+        subprocess.run(cmd, cwd=ROOT, env=env, check=True)
+    except subprocess.CalledProcessError as exc:
+        print(f"  WARNING: ground-truth check failed ({exc}); chart omitted",
+              file=sys.stderr)
+        (OUTPUTS_ROOT / slug / GROUND_TRUTH_PLOT[0]).unlink(missing_ok=True)
+
+
+def copy_house_assets(slug: str, plots: list[tuple[str, str]]) -> None:
     from house_model import OUTPUTS_ROOT
 
     src_dir = OUTPUTS_ROOT / slug
     dest_dir = ASSETS / slug
     dest_dir.mkdir(parents=True, exist_ok=True)
-    for filename, _ in PLOTS:
+    for filename, _ in plots:
         src = src_dir / filename
         if not src.exists():
             raise FileNotFoundError(f"Missing plot: {src} — run simulations first")
@@ -220,13 +257,16 @@ def main() -> None:
         env = os.environ.copy()
         print("Running simulations…")
         run_simulations(env)
-        print("Collecting stats…")
         house_cfg = load_house_config()
+        if house_cfg.get("ground_truth"):
+            print("Running ground-truth check…")
+            run_ground_truth(slug, env)
+        print("Collecting stats…")
         stats = collect_stats(house_cfg, slug)
         stats["generated_at"] = generated_at
         houses[slug] = stats
         print("Copying plots…")
-        copy_house_assets(slug)
+        copy_house_assets(slug, house_plots(slug, house_cfg))
 
     build_sizing_comparison()
 

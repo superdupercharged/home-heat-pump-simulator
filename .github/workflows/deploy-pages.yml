@@ -46,6 +46,8 @@ jobs:
           done
 
       - name: Build site
+        # Also runs the ground-truth check for houses with a [ground_truth]
+        # section, which fetches the metered years' weather on the fly.
         run: python build_docs.py
 
       - name: Deploy to gh-pages branch

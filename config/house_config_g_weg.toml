@@ -1,0 +1,338 @@
+# House configuration "g_weg": Doppelhaushälfte near Mönchengladbach, Baujahr 2014.
+#
+# This is the *reference* house: it has been running on its heat pump for years
+# and there is measured data to compare against (see compare_ground_truth.py).
+#
+# Sources (all in source_data/g_weg/, not in git):
+#   Expose DHH *.pdf                floor plans, elevations, Flächenberechnung,
+#                                   Bau- und Leistungsbeschreibung
+#   Energie-Verbrauchsausweis.pdf   Baujahr, AN, measured kWh/a, Solarthermie
+#   PH_HPSU_HPU_*.pdf               ROTEX HPSU compact Leistungsdaten (Tab. 5-7)
+#   BA_HPSUcompact_*.pdf            unit variants, storage volume, standby loss
+#
+# Geometry: semi-detached, 9.99 m × 13.99 m per half; the party wall (13.99 m side)
+# faces the neighbouring, equally heated house and is therefore not an exterior wall.
+# Two full storeys on a slope; no cellar, no attic:
+#   [[ground_floor.room]] -> lower level, slab on ground (buffer.basement = subsoil)
+#   [[first_floor.room]]  -> upper level, flat roof      (buffer.attic tracks outdoor)
+# The lower level is cut into the slope on the south side; its south façade faces a
+# sunken courtyard (open to the sky), the free flank is backfilled and tapers from
+# 2.6 m at the south end to 0 m at the north end. Buried wall area is entered at 50 %
+# of its geometric area (DIN EN 12831 ground-reduction factor).
+# The integrated garage is unheated ("Wärmeverteilung über Fußbodenheizung in allen
+# Räumen (Garage unbeheizt)") and is left out of the envelope; the heated walls that
+# adjoin it are entered at 33 % of their area (f_u for a ~10 °C neighbouring space).
+#
+# exterior_wall_area_m2 = gross outside-facing wall (wall run × 2.75 m floor-to-floor),
+#                         reduced as described above.
+# heater_*              = Fußbodenheizung, not radiators: nominal output is
+#                         65 W/m² (90 W/m² in the bathrooms) at 35 °C flow, exponent 1.1.
+#
+# Use via HOUSE_CONFIG, e.g.:
+#   HOUSE_CONFIG=house_config_g_weg.toml .venv/bin/python run_simulation.py full_year
+
+[location]
+label = "Mönchengladbach, NRW"
+latitude = 51.152
+longitude = 6.443
+
+[building]
+# No footprint given on purpose: every heated room is listed explicitly (including
+# HWR and Vorratsraum), so the circulation proxy would double-count floor area.
+ceiling_height_m = 2.50   # clear height; 2.75 m floor-to-floor minus slab + screed
+
+[envelope]
+# Außenwand: 36.5 cm Lücking Poroton Planziegel W9, λ = 0.09 W/(m·K)
+# (Bau- und Leistungsbeschreibung 1.3) -> R ≈ 4.06 + Putz + Rsi/Rse -> U ≈ 0.23
+wall_u    = 0.23
+# Schüco Kunststofffenster, 3-fach Verglasung mit warmer Kante (2.2) -> Uw ≈ 0.95
+window_u  = 0.95
+# Bodenplatte mit schwimmendem Estrich als Heizestrich (1.2 / 4.1), EnEV 2014
+floor_u   = 0.28
+# Flachdach, Abdichtung "nach Energieeinsparnachweis" (3.1), EnEV 2014 Neubau
+ceiling_u = 0.16
+
+[design]
+# DIN EN 12831 Norm-Außentemperatur für Mönchengladbach / Reg.-Bez. Düsseldorf
+design_outdoor_temp_c = -10.0
+
+[operation]
+heating_season_start = "09-15"
+heating_season_end   = "05-31"
+
+[ventilation]
+air_changes_per_hour_open = 10.0
+# Fensterlüftung (Energieausweis), airtight 2014 new build
+air_changes_per_hour_baseline = 0.20
+
+# ===== Heat pump: the unit actually installed in this house ==================
+# "Wärmeerzeugung und Trinkwassererwärmung erfolgen über Rotex Luft-Split
+#  Wärmepumpe HPSU Compackt 8 KW 508 L mit Aussenmodul 6-8 KW 230 Volt"
+#  (Bau- und Leistungsbeschreibung 5.1)
+# -> indoor unit HPSU compact 508 H/C (500 l solar storage), outdoor unit RRLQ008CAV3.
+[heat_pump]
+name = "ROTEX HPSU compact 508 H/C + RRLQ008CAV3 (8 kW, R410A, 230 V)"
+group_id = 1          # air/water
+nominal_p_th_kw = 8.0
+
+# PH ROTEX HPSU/HPU - 08/2014, Tab. 5-7 "Leistungsdaten HPSU compact im Heizbetrieb",
+# row block "HPSU compact 308/508 (H/C) (BIV)" / "RRLQ 8 kW".
+# HC max and Pel are measured at maximum operating frequency per DIN EN 14511, so the
+# COP below is a *full-load* COP - a modulating unit does better at part load.
+# Each row: [ambient_air_C, flow_water_C, P_th_W, P_el_W, COP]
+[heat_pump.datasheet]
+points = [
+  [-15.0, 30.0,  5000.0, 2400.0, 2.08],
+  [ -7.0, 30.0,  6600.0, 2300.0, 2.87],
+  [  2.0, 30.0,  7900.0, 2300.0, 3.43],
+  [  7.0, 30.0, 10200.0, 2400.0, 4.25],
+  [ 12.0, 30.0, 11000.0, 2300.0, 4.78],
+  [-15.0, 35.0,  4800.0, 2600.0, 1.85],
+  [ -7.0, 35.0,  6400.0, 2600.0, 2.46],
+  [  2.0, 35.0,  7700.0, 2400.0, 3.21],
+  [  7.0, 35.0, 10000.0, 2500.0, 4.00],
+  [ 12.0, 35.0, 10800.0, 2500.0, 4.32],
+  [-15.0, 45.0,  4300.0, 3100.0, 1.39],
+  [ -7.0, 45.0,  6300.0, 3000.0, 2.10],
+  [  2.0, 45.0,  7300.0, 2800.0, 2.61],
+  [  7.0, 45.0,  9500.0, 3000.0, 3.17],
+  [ 12.0, 45.0, 10100.0, 2900.0, 3.48],
+  [-15.0, 55.0,  3900.0, 3300.0, 1.18],
+  [ -7.0, 55.0,  5500.0, 3200.0, 1.72],
+  [  2.0, 55.0,  6600.0, 3100.0, 2.13],
+  [  7.0, 55.0,  8500.0, 3200.0, 2.66],
+  [ 12.0, 55.0,  9000.0, 3200.0, 2.81],
+]
+
+# ===== Heating curve: Fußbodenheizung, not radiators ========================
+# Overrides [heating_curve] in config/config.toml for this house.
+[heating_curve]
+room_temp_c = 20.0
+design_outdoor_temp_c = -10.0
+flow_at_design_c = 32.0   # FBH; ~20 W/m² design load needs <30 °C, controllers sit higher
+foot_outdoor_temp_c = 20.0
+flow_at_foot_c = 24.0
+heating_limit_c = 15.0
+level_offset_k = 0.0
+min_flow_c = 20.0
+max_flow_c = 45.0
+outdoor_inertia_hours = 24.0
+
+[hot_water]
+# No metered water data for this house, so a 4-person household is assumed
+# (~11.7 m³/month total, of which the hot share below).
+monthly_m3 = [11.5, 10.5, 11.5, 11.5, 12.0, 12.0, 12.5, 12.5, 12.0, 11.5, 11.5, 11.5]
+hot_fraction_winter = 0.35
+hot_fraction_summer = 0.28
+summer_months = [5, 6, 7, 8, 9]
+cold_inlet_c = 12.0
+target_temp_c = 52.0
+dhw_flow_temp_c = 52.0
+# HPSU compact 508: 500 l storage, Bereitschaftswärmeaufwand 1.4 kWh/24 h at 60 °C
+# (PH Tab. 5-3); scaled to the ~50 °C storage temperature this system runs at.
+standby_loss_kwh_per_day = 1.05
+
+# ===== Measured reference data (used by compare_ground_truth.py) ============
+[ground_truth]
+# Energie-Verbrauchsausweis, page 3 "Verbrauchserfassung - Heizung und Warmwasser":
+# metered grid electricity for space heating + DHW, per calendar year. The
+# heating/DHW split in that table is a standardised apportionment, so only the
+# total is treated as measurement here.
+annual_heating_dhw_elec_kwh = { 2023 = 3509, 2024 = 3644, 2025 = 3430 }
+gebaeudenutzflaeche_m2 = 220.0          # AN per § 82 GEG (Energieausweis page 1)
+
+# Hourly exports from the PV/battery monitor (Verbrauchscharakteristik.xlsx describes
+# them). "Hausverbrauch" is the whole-house electrical load excluding EV charging.
+hourly_csv = [
+  "source_data/g_weg/Leistungswerte202501..12.csv",
+  "source_data/g_weg/Leistungswerte.202601..06.csv",
+]
+hourly_power_column = "Hausverbrauch [W]"
+hourly_timezone = "Europe/Berlin"
+# From this date the house was unoccupied, so "Hausverbrauch" is essentially the
+# heat pump plus a small residual (fridge, router, robot mower) - see
+# Verbrauchscharakteristik.xlsx: "Werte danach enthalten nur Wärmepumpe".
+heat_pump_only_from = "2026-02-25"
+
+[solar_thermal]
+# Energieausweis: "Erneuerbare Energien - Art: Solarthermie, Wärmepumpe, Photovoltaik,
+# Verwendung: Heizen, Warmwasser, Strom". The HPSU compact 508 has a Drucksolar-
+# Wärmetauscher in the 500 l store. Collector area is not documented, so a typical
+# ~5 m² flat-plate array is assumed: monthly share of the DHW heat (incl. standby
+# loss) covered by solar instead of the heat pump. Annual coverage ≈ 47 %.
+dhw_fraction_monthly = [0.10, 0.20, 0.40, 0.60, 0.75, 0.85, 0.85, 0.80, 0.65, 0.40, 0.15, 0.08]
+
+# ===== Untergeschoss / Erdgeschoss (slab on ground) =========================
+# South side is cut into the slope: Kind 2, Bad and Heizung+HWR face a sunken
+# courtyard; the free flank is backfilled (entered at 50 % of its area).
+
+[[ground_floor.room]]
+name = "Kind 2"
+floor_area_m2 = 23.03
+room_temp_c = 20.0
+# S façade 4.735 m + flank 4.86 m at 2.75 m = 26.4 m²; flank fully buried (12.6 m²) -> −6.3
+exterior_wall_area_m2 = 20.1
+window_area_m2 = 4.10                  # 2.885 × 1.42 m to the sunken courtyard (VSG außen)
+heater_nominal_power_w = 1497.0        # FBH 65 W/m² @ 35 °C
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+airing_minutes_per_day = 10.0
+
+[[ground_floor.room]]
+name = "Bad (UG)"
+floor_area_m2 = 8.22
+room_temp_c = 24.0
+exterior_wall_area_m2 = 3.85           # flank 2.49 m × 2.75 = 6.85 m², buried -> −3.0
+window_area_m2 = 1.00                  # 0.885 × 1.13 m (VSG außen)
+heater_nominal_power_w = 740.0         # FBH 90 W/m² @ 35 °C (tiled, tight spacing)
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+airing_minutes_per_day = 10.0
+
+[[ground_floor.room]]
+name = "Kind 1"
+floor_area_m2 = 17.16
+room_temp_c = 20.0
+exterior_wall_area_m2 = 8.10           # flank 3.90 m × 2.75 = 10.7 m², half buried -> −2.6
+window_area_m2 = 2.68                  # 1.885 × 1.42 m
+heater_nominal_power_w = 1115.0
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+airing_minutes_per_day = 10.0
+
+[[ground_floor.room]]
+name = "Diele (UG)"
+floor_area_m2 = 17.46
+room_temp_c = 20.0
+# N façade 3.0 m + flank 2.0 m at 2.75 = 13.75 m², not buried;
+# + wall to the unheated garage 5.7 × 2.75 × 0.33 = 5.2 m²
+exterior_wall_area_m2 = 18.95
+window_area_m2 = 3.68                  # Haustür Schüco Pura 1.10 × 2.20 + 0.885 × 1.42 m
+heater_nominal_power_w = 1135.0
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+
+[[ground_floor.room]]
+name = "Heizung + HWR"
+floor_area_m2 = 22.07
+room_temp_c = 18.0
+# S façade 4.54 m × 2.75 = 12.5 m² (courtyard) + garage wall 4.3 × 2.75 × 0.33 = 3.9 m²
+exterior_wall_area_m2 = 16.40
+window_area_m2 = 1.00                  # Lüftungsfenster, nur 2-Scheiben-Isolierverglasung
+heater_nominal_power_w = 1435.0
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+
+# ===== Obergeschoss (flat roof) =============================================
+
+[[first_floor.room]]
+name = "Wohnen + Küche"
+floor_area_m2 = 58.80
+room_temp_c = 21.0
+exterior_wall_area_m2 = 43.30          # S façade 9.45 m + flank 6.28 m at 2.75 m
+window_area_m2 = 16.87                 # Terrasse: 2.885 + 2.68 m wide × 2.55 m + 1.885 × 1.42 m
+heater_nominal_power_w = 3822.0
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+airing_minutes_per_day = 20.0
+
+[[first_floor.room]]
+name = "Vorratsraum"
+floor_area_m2 = 5.18
+room_temp_c = 18.0
+exterior_wall_area_m2 = 6.90           # flank 2.51 m × 2.75 m
+window_area_m2 = 0.80                  # kein Rollladen laut Baubeschreibung 2.3
+heater_nominal_power_w = 337.0
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+
+[[first_floor.room]]
+name = "Flur (OG)"
+floor_area_m2 = 7.16
+room_temp_c = 20.0
+exterior_wall_area_m2 = 0.0            # innenliegend
+window_area_m2 = 0.0
+heater_nominal_power_w = 465.0
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+
+[[first_floor.room]]
+name = "Garderobe"
+floor_area_m2 = 3.02
+room_temp_c = 20.0
+exterior_wall_area_m2 = 0.0
+window_area_m2 = 0.0
+heater_nominal_power_w = 196.0
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+
+[[first_floor.room]]
+name = "Gäste-WC"
+floor_area_m2 = 2.53
+room_temp_c = 20.0
+exterior_wall_area_m2 = 0.0            # innenliegend, mechanischer Lüfter (Elektroliste)
+window_area_m2 = 0.0
+heater_nominal_power_w = 228.0
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+
+[[first_floor.room]]
+name = "Gast"
+floor_area_m2 = 16.23
+room_temp_c = 20.0
+exterior_wall_area_m2 = 21.10          # N façade 3.26 m + flank 4.40 m at 2.75 m
+window_area_m2 = 5.52                  # 2.00 × 1.42 m (N) + 1.885 × 1.42 m (Flanke)
+heater_nominal_power_w = 1055.0
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+airing_minutes_per_day = 5.0
+
+[[first_floor.room]]
+name = "Ankleide"
+floor_area_m2 = 8.54
+room_temp_c = 20.0
+exterior_wall_area_m2 = 0.0
+window_area_m2 = 0.0
+heater_nominal_power_w = 555.0
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+
+[[first_floor.room]]
+name = "Eltern"
+floor_area_m2 = 13.53
+room_temp_c = 20.0
+exterior_wall_area_m2 = 8.50           # N façade 3.08 m × 2.75 m
+window_area_m2 = 6.77                  # 3 × 0.885 × 2.55 m (raumhohe Fensterreihe, Nordansicht)
+heater_nominal_power_w = 879.0
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+airing_minutes_per_day = 10.0
+
+[[first_floor.room]]
+name = "Bad (OG)"
+floor_area_m2 = 8.42
+room_temp_c = 24.0
+exterior_wall_area_m2 = 6.40           # N façade 2.33 m × 2.75 m
+window_area_m2 = 1.26                  # 0.885 × 1.42 m
+heater_nominal_power_w = 758.0         # FBH 90 W/m² @ 35 °C
+heater_exponent = 1.10
+heater_rating_flow_c = 35.0
+airing_minutes_per_day = 10.0
+
+# ===== Unheated buffers =====================================================
+
+[buffer.basement]
+# No cellar: the "basement" buffer is the subsoil under the slab (heavy inertia).
+outdoor_high_c = 18.0
+buffer_high_c  = 14.0
+outdoor_low_c  = -10.0
+buffer_low_c   = 9.0
+inertia_hours  = 168.0
+
+[buffer.attic]
+# No attic either: warm flat roof, so the "attic" buffer is outdoor air itself.
+outdoor_high_c = 18.0
+buffer_high_c  = 18.0
+outdoor_low_c  = -10.0
+buffer_low_c   = -10.0
+inertia_hours  = 2.0

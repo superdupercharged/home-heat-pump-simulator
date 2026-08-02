@@ -60,8 +60,11 @@ class HeatingCurve:
 
     @classmethod
     def from_config(cls, cfg: dict, house_cfg: dict | None = None) -> "HeatingCurve":
-        hc = cfg["heating_curve"]
+        """Build the curve from config.toml, overlaid with the house's own
+        ``[heating_curve]`` if it has one (a Fußbodenheizung house needs a
+        different curve than a radiator house)."""
         house_cfg = house_cfg or {}
+        hc = {**cfg["heating_curve"], **house_cfg.get("heating_curve", {})}
         design_out = float(
             hc.get(
                 "design_outdoor_temp_c",

@@ -46,8 +46,10 @@ class HeatPumpSpec:
     points: np.ndarray  # rows: [t_amb, t_flow, p_th_w, p_el_w, cop]
 
     @classmethod
-    def from_config(cls, cfg: dict) -> "HeatPumpSpec":
-        hp = cfg["heat_pump"]
+    def from_config(cls, cfg: dict, house_cfg: dict | None = None) -> "HeatPumpSpec":
+        """Read the heat pump from config.toml, or from the house config if that
+        house has its own unit (``[heat_pump]`` in ``house_config_*.toml``)."""
+        hp = (house_cfg or {}).get("heat_pump") or cfg["heat_pump"]
         return cls(
             name=hp["name"],
             group_id=int(hp["group_id"]),

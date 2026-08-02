@@ -182,6 +182,53 @@ def load_calendar_year(latitude: float, longitude: float, year: int,
     return df
 
 
+def range_cache_path(latitude: float, longitude: float,
+                     start_date: str, end_date: str) -> Path:
+    return (SOURCE_DIR
+            / f"weather_{latitude:.3f}_{longitude:.3f}_{start_date}_{end_date}.csv")
+
+
+def load_hourly_range(latitude: float, longitude: float,
+                      start_date: str, end_date: str,
+                      *, fetch: bool = True) -> pd.DataFrame:
+    """Load an arbitrary hourly date range (ISO ``YYYY-MM-DD``), cached on disk.
+
+    Unlike :func:`load_calendar_year` this accepts partial years, which is what
+    the ground-truth comparison needs for the current, unfinished year.
+    """
+    cache = range_cache_path(latitude, longitude, start_date, end_date)
+    if cache.exists():
+        return load_weather_cache(cache)
+    if not fetch:
+        raise FileNotFoundError(f"Weather cache missing: {cache}")
+    params = urllib.parse.urlencode({
+        "latitude": latitude,
+        "longitude": longitude,
+        "start_date": start_date,
+        "end_date": end_date,
+        "hourly": "temperature_2m",
+        "timezone": "UTC",
+    })
+    url = f"{OPEN_METEO_ARCHIVE}?{params}"
+    try:
+        with urllib.request.urlopen(url, timeout=120) as resp:
+            payload = json.load(resp)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise RuntimeError(
+            f"Could not download weather {start_date}…{end_date} "
+            f"({latitude}, {longitude}): {exc}\n"
+            f"If you are offline, place a cached CSV at {cache}"
+        ) from exc
+    df = pd.DataFrame({
+        "time": pd.to_datetime(payload["hourly"]["time"], utc=True),
+        "t_out": pd.array(payload["hourly"]["temperature_2m"], dtype=float),
+    })
+    df = df.dropna(subset=["t_out"]).reset_index(drop=True)
+    df = _normalize(df)
+    save_weather_cache(df, cache)
+    return df
+
+
 def parse_weather_config(cfg: dict, house_cfg: dict | None = None) -> dict:
     """Return normalized weather settings from config.toml.
 

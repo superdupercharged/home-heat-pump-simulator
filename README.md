@@ -1,6 +1,8 @@
 # home-heat-pump-simulator
 
-DIY hourly heat pump simulation for South Germany home (Ulm-Memmingen area). Per-room modeling, weather data, DHW, ventilation, and cost estimate.
+DIY hourly heat pump simulation for family homes. Per-room modeling, weather data, DHW, ventilation, and cost estimate.
+
+Three houses are configured: two that are being *planned* for a heat pump (Rehgräble, Lukra) and one that has been *running* on one since 2014 (G-Weg). The last one has metered electricity, so it doubles as the validation case — see [Ground-truth validation](#ground-truth-validation).
 
 ## Setup
 
@@ -39,10 +41,13 @@ HOUSE_CONFIG=house_config_rehgraeble.toml .venv/bin/python run_house.py worst_ca
 
 ### Room check (radiator adequacy + energy split)
 
-Per-room checks at the design point: radiator adequacy (output at 55/58 °C flow vs. room heat load) and per-room energy split (transmission vs. ventilation). Plots in `outputs/<house>/radiator_check.png` and `outputs/<house>/radiator_room_energy.png`.
+Per-room checks at the design point: heat emitter adequacy (output at the design flow temperature vs. room heat load) and per-room energy split (transmission vs. ventilation). Plots in `outputs/<house>/radiator_check.png` and `outputs/<house>/radiator_room_energy.png`.
+
+The flow temperature comes from the active house's heating curve, so radiator houses are checked around 55 °C and G-Weg's floor heating around 32 °C.
 
 ```bash
 HOUSE_CONFIG=house_config_rehgraeble.toml .venv/bin/python room_check.py
+HOUSE_CONFIG=house_config_g_weg.toml .venv/bin/python room_check.py
 ```
 
 ### Heat pump COP table (datasheet fit)
@@ -65,16 +70,49 @@ Compare peak thermal/electrical draw for every `house_config_*.toml` against the
 
 Per-house simulation plots live under `outputs/<house>/` (e.g. `outputs/rehgraeble/sim_full_year.png`). The sizing comparison is a single cross-house chart in `outputs/`.
 
+### Ground-truth validation
+
+G-Weg has been running on its heat pump for years, so the model can be checked against a meter instead of only against itself. Writes `outputs/g_weg/ground_truth_check.png`.
+
+```bash
+.venv/bin/python compare_ground_truth.py                  # defaults to --house g_weg
+.venv/bin/python compare_ground_truth.py --house g_weg
+```
+
+Any house gets this check as soon as its config has a `[ground_truth]` section pointing at the measured data. Three independent comparisons:
+
+1. **Annual electricity** — the Energieausweis reports metered grid electricity for heating + DHW per calendar year. The simulation is re-run on each of those years' actual weather.
+2. **2025 monthly** — measured *whole-house* consumption vs. the simulated heat-pump share. The gap is the household load (lighting, appliances, cooking) that the model does not represent at all, and it should be roughly flat across the year.
+3. **Energy signature** — the house was unoccupied from 2026-02-25, so from then on the meter is essentially the heat pump alone. Daily electricity is fitted as `base + slope × max(0, limit − T_out)` for both series. The base absorbs everything that does not follow the weather; the slope isolates envelope + COP, which is the part actually under test.
+
+Current result: annual totals land within **−5 % to −16 %** (mean −11 %), but the signature slope is **+53 %** too steep. That combination is informative rather than contradictory — the model has neither solar nor internal gains, so its heat demand rises too steeply as it gets colder, while the datasheet COP is a *full-load* COP and is too optimistic in the other direction. The two errors largely cancel in the annual total. Read the annual figures as "about right for the wrong reasons" and treat the slope as the honest error bar.
+
 ## Configure
 
 All config files live in `config/`:
 
 | File | Purpose |
 |------|---------|
-| `config/config.toml` | Heat pump, heating curve (`[heating_curve]`), electricity price, **weather year** (`[weather]`) |
+| `config/config.toml` | Defaults: heat pump, heating curve (`[heating_curve]`), electricity price, **weather year** (`[weather]`) |
 | `config/house_config_rehgraeble.toml` | Thilo's house: rooms, U-values, ventilation, DHW |
 | `config/house_config_lukra.toml` | Lukra / Tobi's house (1993, no cellar); from `source_data/tobis-haus.md` |
+| `config/house_config_g_weg.toml` | G-Weg (DHH near Mönchengladbach, 2014): the metered reference house; from `source_data/g_weg/` |
 | `config/house_config.toml` | Generic template house |
+
+### Per-house overrides
+
+`config/config.toml` holds the defaults. A house config may override any of these, which is what lets a *planned* retrofit and an *existing* installation live side by side:
+
+| Section in `house_config_*.toml` | Overrides |
+|------|---------|
+| `[heat_pump]` + `[heat_pump.datasheet]` | The unit actually installed, with its own datasheet points |
+| `[heating_curve]` | Flow temperatures — e.g. a floor-heating curve (32 °C at NAT) instead of radiators (55 °C) |
+| `[hot_water]` `monthly_m3` | Inline monthly water consumption instead of the shared profile |
+| `[hot_water]` `standby_loss_kwh_per_day` | Tank standby loss (`Bereitschaftswärmeaufwand`) |
+| `[solar_thermal]` `dhw_fraction_monthly` | Monthly share of DHW heat covered by solar instead of the heat pump |
+| `[ground_truth]` | Measured data to validate against |
+
+G-Weg uses all of them: a ROTEX HPSU compact 508 H/C with a 500 l solar store on floor heating, so its curve, its COP table, its tank loss and its solar coverage are all house-specific.
 
 ### Weather
 
@@ -124,7 +162,7 @@ Datasheets and weather data live in `source_data/`.
 
 ## Website (GitHub Pages)
 
-Static dashboard **“Opels houses”** with a house switcher (Rehgräble, Lukra, …), per-house plots and stats, electricity-price slider, and a shared heat-pump sizing comparison chart.
+Static dashboard **“Opels houses”** with a house switcher (Rehgräble, Lukra, G-Weg), per-house plots and stats, electricity-price slider, and a shared heat-pump sizing comparison chart. Houses with a `[ground_truth]` section additionally show their measured-vs-simulated chart.
 
 ### GitHub setup (one-time)
 
@@ -161,8 +199,8 @@ Site assets after build:
 
 | Path | Content |
 |------|---------|
-| `docs/stats.json` | Multi-house stats (`houses.rehgraeble`, `houses.lukra`, …) |
-| `docs/assets/<slug>/` | Per-house simulation plots |
+| `docs/stats.json` | Multi-house stats (`houses.rehgraeble`, `houses.lukra`, `houses.g_weg`) |
+| `docs/assets/<slug>/` | Per-house simulation plots (plus `ground_truth_check.png` where available) |
 | `docs/assets/hp_sizing_comparison.png` | Cross-house sizing chart |
 
 Live site: **https://superdupercharged.github.io/home-heat-pump-simulator/**
